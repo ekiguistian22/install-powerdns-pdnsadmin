@@ -1,0 +1,160 @@
+🔹 1. Install Paket Dasar
+
+Update sistem:
+
+sudo apt update && sudo apt upgrade -y
+
+
+Install PowerDNS + backend database (contoh pakai MySQL/MariaDB):
+
+sudo apt install pdns-server pdns-backend-mysql mariadb-server -y
+
+🔹 2. Setup Database
+
+Masuk ke MySQL:
+
+sudo mysql -u root -p
+
+
+Buat database & user:
+
+CREATE DATABASE powerdns;
+CREATE USER 'pdns'@'localhost' IDENTIFIED BY 'passwordku';
+GRANT ALL PRIVILEGES ON powerdns.* TO 'pdns'@'localhost';
+FLUSH PRIVILEGES;
+
+
+Import schema bawaan PowerDNS:
+
+mysql -u pdns -p powerdns < /usr/share/pdns-backend-mysql/schema/schema.mysql.sql
+
+🔹 3. Konfigurasi PowerDNS
+
+Edit file /etc/powerdns/pdns.conf:
+
+launch=gmysql
+gmysql-host=127.0.0.1
+gmysql-user=pdns
+gmysql-password=passwordku
+gmysql-dbname=powerdns
+
+
+Restart service:
+
+sudo systemctl restart pdns
+sudo systemctl enable pdns
+
+
+Cek status:
+
+systemctl status pdns
+
+🔹 4. Install GUI (pdns-admin)
+
+Install dependency:
+
+sudo apt install git python3-pip python3-dev python3-venv \
+libmysqlclient-dev libffi-dev libssl-dev -y
+
+
+Clone repo:
+
+cd /opt
+sudo git clone https://github.com/ngoduykhanh/PowerDNS-Admin.git
+cd PowerDNS-Admin
+
+
+Buat virtual environment:
+
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+
+🔹 5. Konfigurasi pdns-admin
+
+Copy config:
+
+cp config_template.py config.py
+nano config.py
+
+
+Set MySQL:
+
+SQLA_DB_USER = 'pdns'
+SQLA_DB_PASSWORD = 'passwordku'
+SQLA_DB_HOST = '127.0.0.1'
+SQLA_DB_NAME = 'powerdns'
+
+
+Inisialisasi database untuk web GUI:
+
+export FLASK_APP=app/__init__.py
+flask db upgrade
+
+🔹 6. Jalankan pdns-admin
+
+Test run:
+
+./run.py
+
+
+Default listen di http://127.0.0.1:9191
+
+🔹 7. Setup Production (Gunicorn + Nginx + Systemd)
+
+Biar jalan permanen:
+
+pip install gunicorn
+
+
+Buat service /etc/systemd/system/pdns-admin.service:
+
+[Unit]
+Description=PowerDNS-Admin
+After=network.target
+
+[Service]
+User=root
+Group=root
+WorkingDirectory=/opt/PowerDNS-Admin
+ExecStart=/opt/PowerDNS-Admin/venv/bin/gunicorn -b 0.0.0.0:9191 app:app
+
+[Install]
+WantedBy=multi-user.target
+
+
+Enable & start:
+
+sudo systemctl daemon-reload
+sudo systemctl enable pdns-admin
+sudo systemctl start pdns-admin
+
+🔹 8. Reverse Proxy (Opsional)
+
+Pakai Nginx supaya bisa akses via port 80/443 (domain):
+
+sudo apt install nginx -y
+
+
+Contoh config /etc/nginx/sites-available/pdns-admin:
+
+server {
+    listen 80;
+    server_name dnsadmin.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:9191;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+
+
+Aktifkan:
+
+sudo ln -s /etc/nginx/sites-available/pdns-admin /etc/nginx/sites-enabled/
+sudo systemctl restart nginx
+
+
+⚡ Setelah itu bisa akses GUI di:
+👉 http://dnsadmin.example.com (atau http://IP:9191)
